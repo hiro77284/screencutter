@@ -34,6 +34,15 @@ public sealed class AppSettings
     public uint HotkeyModifiers { get; set; } = HotkeyWindow.ModControl | HotkeyWindow.ModAlt;
     public Keys HotkeyKey { get; set; } = Keys.S;
 
+    // リピート撮影の起動キー（撮影中にもう一度押すと中止）。Keys.None なら無効
+    public uint RepeatHotkeyModifiers { get; set; } = HotkeyWindow.ModControl | HotkeyWindow.ModAlt;
+    public Keys RepeatHotkeyKey { get; set; } = Keys.R;
+
+    // リピート撮影: 回数、撮影の間隔（秒）、範囲を決めてから 1 枚目までの待ち時間（秒）
+    public int RepeatCount { get; set; } = 5;
+    public double RepeatIntervalSeconds { get; set; } = 5;
+    public double RepeatInitialDelaySeconds { get; set; } = 3;
+
     public List<SizePreset> Presets { get; set; } = new();
     public int ActivePresetIndex { get; set; }
 
@@ -97,6 +106,13 @@ public sealed class AppSettings
         return copy;
     }
 
+    public const int MaxRepeatCount = 9999;
+    public const double MinRepeatInterval = 0.5;
+    public const double MaxRepeatSeconds = 86400; // 24 時間
+
+    private static double ClampSeconds(double value, double min) =>
+        double.IsFinite(value) ? Math.Clamp(Math.Round(value, 1), min, MaxRepeatSeconds) : min;
+
     private void Normalize()
     {
         Presets.RemoveAll(p => p.Width <= 0 || p.Height <= 0);
@@ -114,6 +130,9 @@ public sealed class AppSettings
 
         ActivePresetIndex = Math.Clamp(ActivePresetIndex, 0, Presets.Count - 1);
         Quality = Math.Clamp(Quality, 1, 100);
+        RepeatCount = Math.Clamp(RepeatCount, 1, MaxRepeatCount);
+        RepeatIntervalSeconds = ClampSeconds(RepeatIntervalSeconds, MinRepeatInterval);
+        RepeatInitialDelaySeconds = ClampSeconds(RepeatInitialDelaySeconds, 0);
         if (NextSequence < 0) NextSequence = 1;
         if (string.IsNullOrWhiteSpace(FileNameTemplate)) FileNameTemplate = "SC_{date}_{time}_{seq:4}";
         if (string.IsNullOrWhiteSpace(SaveFolder))
