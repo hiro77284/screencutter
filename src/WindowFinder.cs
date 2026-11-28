@@ -31,6 +31,9 @@ public static class WindowFinder
         return null;
     }
 
+    /// <summary>リピート撮影で、動いたウィンドウを追いかけるために今の位置を取り直す。</summary>
+    public static WindowInfo? Refresh(IntPtr hwnd) => TryGetInfo(hwnd, out WindowInfo info) ? info : null;
+
     private static bool TryGetInfo(IntPtr hwnd, out WindowInfo info)
     {
         info = default;

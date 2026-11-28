@@ -5,6 +5,17 @@ namespace ScreenCutter;
 public sealed class SettingsForm : Form
 {
     private readonly HotkeyBox _hotkeyBox = new() { Width = 220 };
+    private readonly HotkeyBox _repeatHotkeyBox = new() { Width = 220 };
+    private readonly NumericUpDown _repeatCount = new() { Minimum = 1, Maximum = AppSettings.MaxRepeatCount, Width = 80 };
+    private readonly NumericUpDown _repeatInterval = new()
+    {
+        Minimum = (decimal)AppSettings.MinRepeatInterval, Maximum = (decimal)AppSettings.MaxRepeatSeconds,
+        DecimalPlaces = 1, Increment = 0.5m, Width = 80,
+    };
+    private readonly NumericUpDown _repeatDelay = new()
+    {
+        Minimum = 0, Maximum = (decimal)AppSettings.MaxRepeatSeconds, DecimalPlaces = 1, Increment = 0.5m, Width = 80,
+    };
     private readonly BindingList<SizePreset> _presets;
     private readonly DataGridView _grid = new();
     private readonly ComboBox _activePreset = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
@@ -49,6 +60,7 @@ public sealed class SettingsForm : Form
             Dock = DockStyle.Fill,
         };
         root.Controls.Add(BuildHotkeyGroup());
+        root.Controls.Add(BuildRepeatGroup());
         root.Controls.Add(BuildPresetGroup());
         root.Controls.Add(BuildSaveGroup());
         root.Controls.Add(BuildOtherGroup());
@@ -57,6 +69,10 @@ public sealed class SettingsForm : Form
 
         // 現在値を反映
         _hotkeyBox.SetHotkey(settings.HotkeyModifiers, settings.HotkeyKey);
+        _repeatHotkeyBox.SetHotkey(settings.RepeatHotkeyModifiers, settings.RepeatHotkeyKey);
+        _repeatCount.Value = settings.RepeatCount;
+        _repeatInterval.Value = (decimal)settings.RepeatIntervalSeconds;
+        _repeatDelay.Value = (decimal)settings.RepeatInitialDelaySeconds;
         RefreshActivePresetList(settings.ActivePresetIndex);
         _folderBox.Text = settings.SaveFolder;
         _templateBox.Text = settings.FileNameTemplate;
@@ -117,6 +133,37 @@ public sealed class SettingsForm : Form
         t.Controls.Add(hint, 0, 1);
         t.SetColumnSpan(hint, 2);
         return Group("ホットキー", t);
+    }
+
+    private Control BuildRepeatGroup()
+    {
+        var clear = new Button { Text = "なし", AutoSize = true };
+        clear.Click += (_, _) => _repeatHotkeyBox.SetHotkey(0, Keys.None);
+        var keyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        keyRow.Controls.Add(_repeatHotkeyBox);
+        keyRow.Controls.Add(clear);
+
+        var countRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        countRow.Controls.Add(_repeatCount);
+        countRow.Controls.Add(Caption("回"));
+        countRow.Controls.Add(Caption("    間隔:"));
+        countRow.Controls.Add(_repeatInterval);
+        countRow.Controls.Add(Caption("秒"));
+        countRow.Controls.Add(Caption("    1 枚目までの待ち時間:"));
+        countRow.Controls.Add(_repeatDelay);
+        countRow.Controls.Add(Caption("秒"));
+
+        var t = Table(2);
+        t.Controls.Add(Caption("起動キー:"), 0, 0);
+        t.Controls.Add(keyRow, 1, 0);
+        t.Controls.Add(Caption("撮影回数:"), 0, 1);
+        t.Controls.Add(countRow, 1, 1);
+        var hint = Caption("起動キーを押して範囲を選ぶと、待ち時間のあと 1 枚目を撮り、以降は間隔ごとに自動で撮影します。\n" +
+                           "撮影中にもう一度起動キーを押すか、トレイメニューの「リピート撮影を中止」で止められます");
+        hint.ForeColor = SystemColors.GrayText;
+        t.Controls.Add(hint, 0, 2);
+        t.SetColumnSpan(hint, 2);
+        return Group("リピート撮影", t);
     }
 
     private Control BuildPresetGroup()
@@ -324,6 +371,20 @@ public sealed class SettingsForm : Form
                 return;
         }
 
+        if (_repeatHotkeyBox.Key != Keys.None)
+        {
+            if (_repeatHotkeyBox.Key == _hotkeyBox.Key && _repeatHotkeyBox.Modifiers == _hotkeyBox.Modifiers)
+            {
+                MessageBox.Show(this, "リピート撮影の起動キーには、通常の起動キーと別のキーを設定してください。", Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (IsBareKey(_repeatHotkeyBox) &&
+                MessageBox.Show(this, "リピート撮影の起動キーが修飾キー（Ctrl / Alt / Shift / Win）なしのため、普段の入力と衝突します。このまま設定しますか？",
+                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+        }
+
         string folder = _folderBox.Text.Trim();
         try
         {
@@ -344,6 +405,11 @@ public sealed class SettingsForm : Form
 
         Settings.HotkeyModifiers = _hotkeyBox.Modifiers;
         Settings.HotkeyKey = _hotkeyBox.Key;
+        Settings.RepeatHotkeyModifiers = _repeatHotkeyBox.Key == Keys.None ? 0 : _repeatHotkeyBox.Modifiers;
+        Settings.RepeatHotkeyKey = _repeatHotkeyBox.Key;
+        Settings.RepeatCount = (int)_repeatCount.Value;
+        Settings.RepeatIntervalSeconds = (double)_repeatInterval.Value;
+        Settings.RepeatInitialDelaySeconds = (double)_repeatDelay.Value;
         Settings.Presets = _presets.Where(p => p.Width > 0 && p.Height > 0).ToList();
         Settings.ActivePresetIndex = Math.Clamp(_activePreset.SelectedIndex, 0, Math.Max(0, Settings.Presets.Count - 1));
         Settings.SaveFolder = folder;

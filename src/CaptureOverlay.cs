@@ -63,6 +63,15 @@ public sealed class CaptureOverlay : Form
     public int Quality { get; private set; }
     public Bitmap? Result { get; private set; }
 
+    /// <summary>確定した範囲（スクリーン座標）。リピート撮影ではこの範囲を撮り続ける。</summary>
+    public Rectangle ResultBounds { get; private set; }
+
+    /// <summary>ウィンドウモードで確定したときの対象ウィンドウ（それ以外は IntPtr.Zero）。</summary>
+    public IntPtr ResultWindow { get; private set; }
+
+    // リピート撮影の範囲選びとして開いたときにラベルへ出す説明（通常のキャプチャでは null）
+    private readonly string? _repeatInfo;
+
     /// <summary>ファイル名の {name} に使う名前。</summary>
     public string ResultName => _mode switch
     {
@@ -74,8 +83,10 @@ public sealed class CaptureOverlay : Form
         _ => _presets[PresetIndex].Name,
     };
 
-    public CaptureOverlay(IReadOnlyList<SizePreset> presets, int presetIndex, OutputFormat format, int quality, CaptureMode mode)
+    public CaptureOverlay(IReadOnlyList<SizePreset> presets, int presetIndex, OutputFormat format, int quality, CaptureMode mode,
+        string? repeatInfo = null)
     {
+        _repeatInfo = repeatInfo;
         _mode = Enum.IsDefined(mode) ? mode : CaptureMode.Fixed;
         _presets = presets;
         Format = format;
@@ -278,6 +289,8 @@ public sealed class CaptureOverlay : Form
             CaptureMode.Monitor => $"[画面全体] {sizeText}    クリック:保存",
             _ => FixedLabel(),
         };
+        if (_repeatInfo != null)
+            line1 = $"【リピート撮影】{_repeatInfo}  範囲を確定すると開始\n" + line1.Replace("保存", "開始");
         return line1 + $"\n保存形式: {FormatText()}  Tab:形式切替    F:自由サイズ  S:スケール  W:ウィンドウ（押すごとに切替）  Esc/右クリック:中止";
     }
 
@@ -710,7 +723,13 @@ public sealed class CaptureOverlay : Form
     private void Commit()
     {
         if (_selection.Width <= 0 || _selection.Height <= 0) return;
-        Result = _snapshot.Clone(_selection, PixelFormat.Format32bppArgb);
+        ResultBounds = new Rectangle(ToScreen(_selection.Location), _selection.Size);
+        if (_mode is CaptureMode.WindowClient or CaptureMode.WindowFull
+            && WindowFinder.FindAt(_windows, ToScreen(_center)) is WindowInfo w)
+            ResultWindow = w.Handle;
+        // リピート撮影では範囲だけ使い、画像はあとで撮り直すので切り出さない
+        if (_repeatInfo == null)
+            Result = _snapshot.Clone(_selection, PixelFormat.Format32bppArgb);
         DialogResult = DialogResult.OK;
         Close();
     }
